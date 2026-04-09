@@ -1,0 +1,6 @@
+C:/Users/ilian/AppData/Local/Python/bin/python.exe -m venv venv
+
+
+.\venv\Scripts\Activate.ps1
+
+.\venv\Scripts\python -m pip install flask flask-cors yt-dlp openai-whisper

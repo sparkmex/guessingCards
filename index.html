@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Transcriptor YouTube</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: sans-serif; background: #f4f4f4; display: flex; justify-content: center; padding: 40px 16px; }
+    .card { background: white; border-radius: 12px; padding: 32px; width: 100%; max-width: 680px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
+    h1 { font-size: 18px; font-weight: 500; margin-bottom: 20px; color: #111; }
+    .row { display: flex; gap: 8px; margin-bottom: 8px; }
+    .row input { flex: 1; padding: 10px 14px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; }
+    .row select { padding: 10px 14px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; background: white; cursor: pointer; }
+    .row button { padding: 10px 18px; background: #5b3fd4; color: white; border: none; border-radius: 8px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+    .row button:disabled { background: #aaa; cursor: not-allowed; }
+    .status { font-size: 13px; color: #888; margin-bottom: 8px; min-height: 18px; }
+
+    .progress-wrap { display: none; margin-bottom: 12px; }
+    .progress-track { background: #eee; border-radius: 99px; height: 6px; overflow: hidden; }
+    .progress-fill { height: 100%; width: 0%; background: #5b3fd4; border-radius: 99px; transition: width 0.4s ease; }
+    .progress-label { font-size: 12px; color: #aaa; margin-top: 4px; }
+
+    .stats-bar { display: none; gap: 12px; margin-bottom: 16px; }
+    .stat-box { flex: 1; background: #f4f4f4; border-radius: 8px; padding: 12px 16px; text-align: center; }
+    .stat-num { font-size: 22px; font-weight: 500; color: #5b3fd4; }
+    .stat-lbl { font-size: 11px; color: #888; margin-top: 2px; }
+
+    .tabs { display: none; }
+    .tab-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: -1px; }
+    .tab-btn { padding: 7px 14px; font-size: 13px; border: 1px solid #ddd; border-bottom: none; border-radius: 8px 8px 0 0; background: #f4f4f4; cursor: pointer; color: #888; position: relative; }
+    .tab-btn.active { background: white; color: #5b3fd4; font-weight: 500; }
+    .tab-btn.loading::after { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #5b3fd4; margin-left: 6px; animation: pulse 1s infinite; vertical-align: middle; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.2} }
+    .tab-content { border: 1px solid #ddd; border-radius: 0 8px 8px 8px; padding: 16px; background: white; min-height: 200px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    textarea { width: 100%; min-height: 200px; padding: 4px; font-size: 14px; line-height: 1.7; border: none; resize: vertical; font-family: sans-serif; color: #111; background: transparent; outline: none; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th { text-align: left; padding: 8px 12px; font-size: 12px; color: #888; border-bottom: 1px solid #eee; font-weight: 500; }
+    td { padding: 8px 12px; border-bottom: 1px solid #f4f4f4; color: #111; }
+    td:last-child { text-align: right; color: #5b3fd4; font-weight: 500; min-width: 48px; }
+    tr:last-child td { border-bottom: none; }
+    .empty { font-size: 13px; color: #bbb; padding: 24px 0; text-align: center; }
+    .analyzing { font-size: 13px; color: #aaa; padding: 24px 0; text-align: center; font-style: italic; }
+
+    .copy-link { font-size: 13px; color: #5b3fd4; cursor: pointer; margin-top: 10px; display: none; }
+    .copy-link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Transcriptor de YouTube</h1>
+    <div class="row">
+      <input type="text" id="url-input" placeholder="https://www.youtube.com/watch?v=...">
+      <select id="minutes">
+        <option value="1" selected>1 min</option>
+        <option value="2">2 min</option>
+        <option value="5">5 min</option>
+        <option value="10">10 min</option>
+        <option value="20">20 min</option>
+        <option value="30">30 min</option>
+        <option value="60">60 min</option>
+      </select>
+      <button id="btn" onclick="transcribe()">Transcribir</button>
+    </div>
+
+    <p class="status" id="status"></p>
+
+    <div class="progress-wrap" id="progress-wrap">
+      <div class="progress-track">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+      <div class="progress-label" id="progress-label">Iniciando...</div>
+    </div>
+
+    <div class="stats-bar" id="stats-bar">
+      <div class="stat-box"><div class="stat-num" id="stat-words">0</div><div class="stat-lbl">palabras</div></div>
+      <div class="stat-box"><div class="stat-num" id="stat-unique">0</div><div class="stat-lbl">únicas</div></div>
+      <div class="stat-box"><div class="stat-num" id="stat-sentences">0</div><div class="stat-lbl">oraciones</div></div>
+    </div>
+
+    <div class="tabs" id="tabs">
+      <div class="tab-buttons">
+        <button class="tab-btn active" onclick="switchTab('transcripcion')">Transcripción</button>
+        <button class="tab-btn" id="btn-verbos"          onclick="switchTab('verbos')">Verbos</button>
+        <button class="tab-btn" id="btn-sustantivos"     onclick="switchTab('sustantivos')">Sustantivos</button>
+        <button class="tab-btn" id="btn-adjetivos"       onclick="switchTab('adjetivos')">Adjetivos</button>
+        <button class="tab-btn" id="btn-adverbios"       onclick="switchTab('adverbios')">Adverbios</button>
+        <button class="tab-btn" id="btn-personas"        onclick="switchTab('personas')">Personas</button>
+        <button class="tab-btn" id="btn-lugares"         onclick="switchTab('lugares')">Lugares</button>
+        <button class="tab-btn" id="btn-organizaciones"  onclick="switchTab('organizaciones')">Organizaciones</button>
+      </div>
+      <div class="tab-content">
+        <div class="tab-panel active" id="tab-transcripcion">
+          <textarea id="result" readonly></textarea>
+        </div>
+        <div class="tab-panel" id="tab-verbos"><div class="analyzing" id="an-verbos">Analizando verbos...</div><table style="display:none"><thead><tr><th>Verbo</th><th>Veces</th></tr></thead><tbody id="body-verbos"></tbody></table></div>
+        <div class="tab-panel" id="tab-sustantivos"><div class="analyzing" id="an-sustantivos">Analizando sustantivos...</div><table style="display:none"><thead><tr><th>Sustantivo</th><th>Veces</th></tr></thead><tbody id="body-sustantivos"></tbody></table></div>
+        <div class="tab-panel" id="tab-adjetivos"><div class="analyzing" id="an-adjetivos">Analizando adjetivos...</div><table style="display:none"><thead><tr><th>Adjetivo</th><th>Veces</th></tr></thead><tbody id="body-adjetivos"></tbody></table></div>
+        <div class="tab-panel" id="tab-adverbios"><div class="analyzing" id="an-adverbios">Analizando adverbios...</div><table style="display:none"><thead><tr><th>Adverbio</th><th>Veces</th></tr></thead><tbody id="body-adverbios"></tbody></table></div>
+        <div class="tab-panel" id="tab-personas"><div class="analyzing" id="an-personas">Identificando personas...</div><table style="display:none"><thead><tr><th>Persona</th><th>Veces</th></tr></thead><tbody id="body-personas"></tbody></table></div>
+        <div class="tab-panel" id="tab-lugares"><div class="analyzing" id="an-lugares">Identificando lugares...</div><table style="display:none"><thead><tr><th>Lugar</th><th>Veces</th></tr></thead><tbody id="body-lugares"></tbody></table></div>
+        <div class="tab-panel" id="tab-organizaciones"><div class="analyzing" id="an-organizaciones">Identificando organizaciones...</div><table style="display:none"><thead><tr><th>Organización</th><th>Veces</th></tr></thead><tbody id="body-organizaciones"></tbody></table></div>
+      </div>
+    </div>
+
+    <span class="copy-link" id="copy-link" onclick="copyText()">Copiar texto</span>
+  </div>
+
+  <script>
+    let progressInterval = null;
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      document.querySelector(`[onclick="switchTab('${name}')"]`).classList.add('active');
+      document.getElementById('copy-link').style.display = name === 'transcripcion' ? 'inline-block' : 'none';
+    }
+
+    function fillTable(bodyId, analyzingId, btnId, data, label) {
+      const tbody    = document.getElementById(bodyId);
+      const analyzing = document.getElementById(analyzingId);
+      const table    = tbody.closest('table');
+      const btn      = document.getElementById(btnId);
+
+      btn.classList.remove('loading');
+
+      if (!data || data.length === 0) {
+        analyzing.textContent = `No se encontraron ${label}`;
+        analyzing.style.display = 'block';
+        table.style.display = 'none';
+        return;
+      }
+
+      tbody.innerHTML = data.map(([word, count]) =>
+        `<tr><td>${word}</td><td>${count}</td></tr>`
+      ).join('');
+
+      analyzing.style.display = 'none';
+      table.style.display = 'table';
+    }
+
+    function startProgress(minutes) {
+      const fill  = document.getElementById('progress-fill');
+      const label = document.getElementById('progress-label');
+      document.getElementById('progress-wrap').style.display = 'block';
+      const phases = [
+        { until: 15, label: 'Descargando audio…' },
+        { until: 60, label: 'Procesando audio…'  },
+        { until: 88, label: 'Transcribiendo…'    },
+        { until: 99, label: 'Casi listo…'         },
+      ];
+      let current = 0;
+      clearInterval(progressInterval);
+      progressInterval = setInterval(() => {
+        if (current >= 99) { clearInterval(progressInterval); return; }
+        current += (99 - current) * 0.015;
+        fill.style.width = current.toFixed(1) + '%';
+        const phase = phases.find(p => current < p.until);
+        if (phase) label.textContent = phase.label;
+      }, 300);
+    }
+
+    function finishProgress(msg) {
+      clearInterval(progressInterval);
+      document.getElementById('progress-fill').style.width = '100%';
+      document.getElementById('progress-label').textContent = msg || 'Listo.';
+    }
+
+    function resetProgress() {
+      clearInterval(progressInterval);
+      document.getElementById('progress-wrap').style.display = 'none';
+      document.getElementById('progress-fill').style.width = '0%';
+    }
+
+    async function transcribe() {
+      const url     = document.getElementById('url-input').value.trim();
+      const minutes = parseInt(document.getElementById('minutes').value);
+      const btn     = document.getElementById('btn');
+      const status  = document.getElementById('status');
+
+      if (!url) { status.textContent = 'Pega una URL primero.'; return; }
+
+      btn.disabled = true;
+      document.getElementById('copy-link').style.display = 'none';
+      document.getElementById('tabs').style.display = 'none';
+      document.getElementById('stats-bar').style.display = 'none';
+      status.textContent = '';
+      startProgress(minutes);
+
+      try {
+        // PASO 1: transcribir
+        const res = await fetch('http://localhost:5000/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, minutes })
+        });
+        const data = await res.json();
+
+        if (data.error) {
+          resetProgress();
+          status.textContent = 'Error: ' + data.error;
+          btn.disabled = false;
+          return;
+        }
+
+        // Mostrar texto inmediatamente
+        finishProgress('Transcripción lista. Analizando texto…');
+        document.getElementById('result').value = data.text;
+        document.getElementById('tabs').style.display = 'block';
+        switchTab('transcripcion');
+        document.getElementById('copy-link').style.display = 'inline-block';
+
+        // Poner spinner en tabs de análisis
+        ['btn-verbos','btn-sustantivos','btn-adjetivos','btn-adverbios',
+         'btn-personas','btn-lugares','btn-organizaciones'].forEach(id => {
+          document.getElementById(id).classList.add('loading');
+        });
+
+        // PASO 2: análisis NLP en paralelo
+        const res2 = await fetch('http://localhost:5000/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: data.text })
+        });
+        const nlp = await res2.json();
+
+        if (!nlp.error) {
+          document.getElementById('stat-words').textContent     = nlp.stats.total_words;
+          document.getElementById('stat-unique').textContent    = nlp.stats.unique_words;
+          document.getElementById('stat-sentences').textContent = nlp.stats.total_sentences;
+          document.getElementById('stats-bar').style.display    = 'flex';
+
+          fillTable('body-verbos',        'an-verbos',        'btn-verbos',        nlp.verbs,   'verbos');
+          fillTable('body-sustantivos',   'an-sustantivos',   'btn-sustantivos',   nlp.nouns,   'sustantivos');
+          fillTable('body-adjetivos',     'an-adjetivos',     'btn-adjetivos',     nlp.adjs,    'adjetivos');
+          fillTable('body-adverbios',     'an-adverbios',     'btn-adverbios',     nlp.advs,    'adverbios');
+          fillTable('body-personas',      'an-personas',      'btn-personas',      nlp.persons, 'personas');
+          fillTable('body-lugares',       'an-lugares',       'btn-lugares',       nlp.places,  'lugares');
+          fillTable('body-organizaciones','an-organizaciones','btn-organizaciones',nlp.orgs,    'organizaciones');
+
+          finishProgress('Listo.');
+        }
+
+      } catch(e) {
+        resetProgress();
+        status.textContent = 'No se pudo conectar. ¿Está corriendo app.py?';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function copyText() {
+      navigator.clipboard.writeText(document.getElementById('result').value);
+      const link = document.getElementById('copy-link');
+      link.textContent = '¡Copiado!';
+      setTimeout(() => link.textContent = 'Copiar texto', 2000);
+    }
+  </script>
+</body>
+</html>
